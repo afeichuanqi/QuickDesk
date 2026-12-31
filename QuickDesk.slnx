@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="QuickDesk.Tests/QuickDesk.Tests.csproj" />
+  <Project Path="QuickDesk/QuickDesk.csproj" />
+</Solution>
