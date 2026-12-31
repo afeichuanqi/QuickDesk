@@ -77,3 +77,7 @@ dotnet run --project QuickDesk.Tests/QuickDesk.Tests.csproj
 ```
 
 测试工程是可执行程序，包含数据和界面检查；运行界面检查需要可用的 Windows 桌面环境。
+
+## 许可证
+
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。具体授权范围及限制请参阅许可证全文。
