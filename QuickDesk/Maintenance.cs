@@ -1,4 +1,3 @@
-using System.Net.Http;
 using Microsoft.Win32;
 namespace QuickDesk;
 partial class Shell
@@ -55,29 +54,10 @@ partial class Shell
             Notice($"SQLite 整理完成，回收 {result} 个无引用缓存文件。");
         }catch(Exception e){Notice(e.Message);}
     }
-    void Help(string file="使用说明.txt")=>OpenResource(Path.Combine(AppContext.BaseDirectory,"Help",file));
-    async void OpenResource(string path)
+    async void OpenReleases()
     {
-        try{await Task.Run(()=>{using var p=Process.Start(new ProcessStartInfo(path){UseShellExecute=true});});}
+        const string url="https://github.com/afeichuanqi/QuickDesk/releases";
+        try{await Task.Run(()=>{using var p=Process.Start(new ProcessStartInfo(url){UseShellExecute=true});});}
         catch(Exception e){Notice(e.Message);}
-    }
-    static readonly HttpClient http=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(6),MaxResponseContentBufferSize=65536};
-    async void Online(bool update)
-    {
-        try
-        {
-            var config=Path.Combine(AppContext.BaseDirectory,"Help","links.json");
-            using var json=JsonDocument.Parse(await File.ReadAllTextAsync(config));
-            var value=json.RootElement.GetProperty(update?"updates":"donate").GetString();
-            if(!Uri.TryCreate(value,UriKind.Absolute,out var url)||url.Scheme!="https")
-            {Notice("未配置"+(update?"可信发布源":"打赏地址")+"。请参阅使用说明，配置程序目录中的 Help\\links.json。");return;}
-            if(!update){if(Ask("打开打赏页面？\n"+url))OpenResource(url.AbsoluteUri);return;}
-            using var manifest=JsonDocument.Parse(await http.GetStringAsync(url));
-            var version=Version.Parse(manifest.RootElement.GetProperty("version").GetString()!);
-            var page=new Uri(manifest.RootElement.GetProperty("page").GetString()!);
-            if(page.Scheme!="https"||page.Authority!=url.Authority)throw new InvalidDataException("发布页必须与配置的 HTTPS 地址同源。");
-            if(version<=Product.Version)Notice("已是最新版本。");
-            else if(Ask("发现新版本 "+version+"，打开发布页？\n"+page))OpenResource(page.AbsoluteUri);
-        }catch(Exception e){Notice("无法读取发布或打赏配置。\n"+e.Message);}
     }
 }

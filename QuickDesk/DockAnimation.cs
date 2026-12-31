@@ -40,10 +40,10 @@ partial class Shell
         slideSide=side;
         hiding=!reveal;
         dockOffset.SetValue(axis,from);
-        double duration=Math.Max(45,(reveal?150:125)*Math.Abs(to-from)/size);
+        double duration=Math.Max(reveal?28:16,(reveal?50:65)*Math.Abs(to-from)/size);
         var animation=new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(duration))
         {
-            EasingFunction=new CubicEase{EasingMode=reveal?EasingMode.EaseOut:EasingMode.EaseIn}
+            EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}
         };
         dockSlide=animation;
         animation.Completed+=(_,_)=>{

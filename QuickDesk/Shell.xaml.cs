@@ -20,11 +20,16 @@ partial class Shell : Window
     IntPtr hwnd;
     bool quitting,dragging,loading,launching,searching;
     bool inSizeMove,positionUpdatePending;
-    bool waitForEdgeExit,pointerVisitedDock;
+    bool pointerVisitedDock;
+    Drawing.Point? cursorAtHide;
+    string? previewTheme;
     DockSide armedEdges;
     int modal,menus;
     long hold;
-    readonly DispatcherTimer pulse=new(){Interval=TimeSpan.FromMilliseconds(125)};
+    static readonly TimeSpan idleInterval=TimeSpan.FromMilliseconds(125);
+    static readonly TimeSpan dockWakeInterval=TimeSpan.FromMilliseconds(32);
+    static readonly TimeSpan dockExitInterval=TimeSpan.FromMilliseconds(16);
+    readonly DispatcherTimer pulse=new(){Interval=idleInterval};
     readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(280)};
     Task writes=Task.CompletedTask;
     string? writeError;
@@ -127,11 +132,18 @@ partial class Shell : Window
             return new IntPtr(1);
         }
         if(msg==0x312){handled=true;Dispatcher.InvokeAsync(()=>{if(modal==0&&!quitting)keys.Invoke((int)w);});}
-        bool workAreaChanged=msg==0x7e||msg==0x1a&&w==(IntPtr)0x2f;
-        if(workAreaChanged||msg==0x2e0)Dispatcher.InvokeAsync(()=>{
-            if(IsShowing)PositionChanged();
-            else if(!IsShowing&&workAreaChanged&&armedEdges!=DockSide.None)Reveal(false);
-        },DispatcherPriority.Background);
+        const int settingChange=0x1a,themeChanged=0x031a;
+        if(msg is settingChange or themeChanged)
+            Dispatcher.InvokeAsync(()=>{
+                if((previewTheme??S.Theme)=="system")App.Theme("system");
+            });
+        bool workAreaChanged=msg==0x7e||msg==settingChange&&w==(IntPtr)0x2f;
+        const int powerBroadcast=0x0218, resumeAutomatic=0x12, dpiChanged=0x02e0;
+        if(workAreaChanged||msg==dpiChanged||(msg==powerBroadcast&&w==(IntPtr)resumeAutomatic))
+            Dispatcher.InvokeAsync(()=>{
+                if(IsShowing)PositionChanged();
+                else UpdateDockVisibility();
+            },DispatcherPriority.Background);
         if(msg==0x11)Save();
         return 0;
     }
@@ -143,7 +155,7 @@ partial class Shell : Window
     }
     void ApplyAppearance()
     {
-        App.Theme(S.Theme=="light.xml");
+        App.Theme(S.Theme);
         Topmost=S.Pin;
         if(tray!=null)tray.Visible=!S.NoTray;
         MinWidth=Math.Max(250,S.TagsBar?S.TagWidth+140:250);
@@ -167,7 +179,8 @@ partial class Shell : Window
         }
         finally{dragging=false;Hold();PositionChanged();}
     }
-    bool Busy=>modal>0||menus>0||dragging||inSizeMove||launching||loading||Mouse.LeftButton==MouseButtonState.Pressed;
+    bool InteractionBusy=>modal>0||menus>0||dragging||inSizeMove||launching||loading;
+    bool Busy=>InteractionBusy||Mouse.LeftButton==MouseButtonState.Pressed;
     bool Ready=>Environment.TickCount64>hold;
     void Hold()=>hold=Environment.TickCount64+750;
     bool CanUpdatePosition=>hwnd!=0&&IsVisible&&IsLoaded&&WindowState==WindowState.Normal&&
@@ -211,13 +224,16 @@ partial class Shell : Window
             SlideDock(edge==DockSide.None?SlideSide(armedEdges):edge,true);
         else if(!IsShowing)StopDockSlide();
 
-        Hold();armedEdges=DockSide.None;waitForEdgeExit=false;
-        pointerVisitedDock=edge!=DockSide.None;
+        if(edge==DockSide.None)Hold();
+        else hold=0;
+        armedEdges=DockSide.None;cursorAtHide=null;
+        pointerVisitedDock=false;
         Show();WindowState=WindowState.Normal;
         var p=Forms.Cursor.Position;
         if(follow){x=p.X-24;y=p.Y-20;}
         ScreenHost.Fit(hwnd,x,y);
         pointerVisitedDock|=ScreenHost.Rect(hwnd).Contains(p);
+        if(S.Edge)pulse.Interval=dockExitInterval;
         Activate();
     }
     void Toggle(){if(IsShowing)Conceal();else Reveal();}
@@ -232,13 +248,18 @@ partial class Shell : Window
     int EdgePixels(int dips)=>(int)Math.Ceiling(VisualTreeHelper.GetDpi(this).DpiScaleX*dips);
     void ArmEdgeReveal()
     {
-        armedEdges=DockSide.None;waitForEdgeExit=false;
+        armedEdges=DockSide.None;cursorAtHide=null;
         if(!S.Edge)return;
         var rect=ScreenHost.Rect(hwnd);
         var screen=Forms.Screen.FromRectangle(rect);
         var area=screen.WorkingArea;
         armedEdges=ScreenHost.EdgeOf(rect,area,S.Corners);
-        waitForEdgeExit=ScreenHost.DockedEdgeAt(Forms.Cursor.Position,rect,area,screen.Bounds,armedEdges,EdgePixels(10))!=DockSide.None;
+        if(armedEdges==DockSide.None)return;
+
+        pulse.Interval=dockWakeInterval;
+        if(ScreenHost.TryGetCursorPosition(out var cursor)&&
+            ScreenHost.DockedEdgeAt(cursor,rect,area,screen.Bounds,armedEdges,EdgePixels(10))!=DockSide.None)
+            cursorAtHide=cursor;
     }
     void Tick()
     {
@@ -247,24 +268,40 @@ partial class Shell : Window
     }
     void UpdateDockVisibility()
     {
-        if(!S.Edge||(!IsShowing&&armedEdges==DockSide.None)||Busy)return;
+        if(!S.Edge||(!IsShowing&&armedEdges==DockSide.None))
+        {
+            if(pulse.Interval!=idleInterval)pulse.Interval=idleInterval;
+            return;
+        }
+        if(InteractionBusy||!ScreenHost.TryGetCursorPosition(out var cursor)||ScreenHost.PrimaryButtonDown)return;
         var rect=ScreenHost.Rect(hwnd);
         var screen=Forms.Screen.FromRectangle(rect);
         var area=screen.WorkingArea;
-        var sides=ScreenHost.EdgeOf(rect,area,S.Corners);
+        bool showing=IsShowing;
+        var sides=showing?ScreenHost.EdgeOf(rect,area,S.Corners):armedEdges;
+        // The resize border can receive MouseLeave while the cursor is still inside the window.
+        var interval=showing?(sides==DockSide.None?idleInterval:dockExitInterval):dockWakeInterval;
+        if(pulse.Interval!=interval)pulse.Interval=interval;
         if(sides==DockSide.None)return;
 
-        var cursor=Forms.Cursor.Position;
-        var edge=ScreenHost.DockedEdgeAt(cursor,rect,area,screen.Bounds,sides,EdgePixels(10));
-        if(IsShowing)
+        if(!showing&&!hiding&&(ScreenHost.EdgeOf(rect,area,true)&sides)!=sides)
         {
-            if(edge!=DockSide.None||rect.Contains(cursor))pointerVisitedDock=true;
-            // A window opened away from the cursor still gives the user time to reach it.
-            else if(pointerVisitedDock||Ready)Conceal();
+            rect=ScreenHost.FitToEdge(hwnd,rect,area,sides);
+            S.X=rect.X;S.Y=rect.Y;
+        }
+        var edge=ScreenHost.DockedEdgeAt(cursor,rect,area,screen.Bounds,sides,EdgePixels(10));
+        if(showing)
+        {
+            if(rect.Contains(cursor))pointerVisitedDock=true;
+            // Only use the edge strip to enter the window. Once inside, leaving hides it.
+            else if(pointerVisitedDock||(edge==DockSide.None&&Ready))Conceal();
             return;
         }
-        if(edge==DockSide.None){waitForEdgeExit=false;return;}
-        if(!waitForEdgeExit&&(!S.Dnd||!ScreenHost.Full(hwnd,screen)))Reveal(false,edge);
+        if(edge==DockSide.None){cursorAtHide=null;return;}
+        // A parked cursor cannot reopen the window. Fresh movement can, even if both samples are inside the edge strip.
+        if(cursorAtHide is Drawing.Point parked&&
+            (hiding||Math.Max(Math.Abs(cursor.X-parked.X),Math.Abs(cursor.Y-parked.Y))<EdgePixels(3)))return;
+        if(!S.Dnd||!ScreenHost.Full(hwnd,screen))Reveal(false,edge);
     }
     async void Quit()
     {
@@ -292,16 +329,19 @@ partial class Shell : Window
             date.Text+=" "+month+"月"+dn;
         }catch(ArgumentOutOfRangeException){}
     }
-    static Brush B(string key)=>(Brush)Application.Current.Resources[key];
     static Visibility V(bool show)=>show?Visibility.Visible:Visibility.Collapsed;
     static Button Row(string text,bool active,TextAlignment align=TextAlignment.Center)
     {
         var label=new TextBlock{Text=text,TextAlignment=align,TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,LineHeight=15,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,VerticalAlignment=VerticalAlignment.Center,Margin=new(4,0,2,0)};
         var box=new Grid();
         box.Children.Add(label);
-        box.Children.Add(new Border{Background=B("Accent"),Width=2,HorizontalAlignment=HorizontalAlignment.Left,Margin=new(1,5,0,5),Visibility=V(active)});
-        return new Button{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,Padding=new Thickness(0),
-            Content=box,Height=30,Margin=new(0,0,0,1),Background=active?B("Line"):Brushes.Transparent};
+        var marker=new Border{Width=2,HorizontalAlignment=HorizontalAlignment.Left,Margin=new(1,5,0,5),Visibility=V(active)};
+        marker.SetResourceReference(Border.BackgroundProperty,"Accent");
+        box.Children.Add(marker);
+        var button=new Button{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,Padding=new Thickness(0),
+            Content=box,Height=30,Margin=new(0,0,0,1)};
+        if(active)button.SetResourceReference(Button.BackgroundProperty,"Line");
+        return button;
     }
     Group? displayedGroup;
     Button? selectedGroup,selectedTag;
@@ -351,7 +391,7 @@ partial class Shell : Window
             selectedGroup=groups.Children.OfType<Button>().FirstOrDefault(b=>b.Tag==group);
             if(selectedGroup!=null)
             {
-                selectedGroup.Background=B("Body");
+                selectedGroup.SetResourceReference(Button.BackgroundProperty,"Body");
                 EnsureVisible(selectedGroup);
             }
         }
@@ -371,7 +411,8 @@ partial class Shell : Window
     }
     static void SetTagSelected(Button b,bool selected)
     {
-        b.Background=selected?B("Line"):Brushes.Transparent;
+        if(selected)b.SetResourceReference(Button.BackgroundProperty,"Line");
+        else b.ClearValue(BackgroundProperty);
         ((Grid)b.Content).Children[1].Visibility=V(selected);
     }
     static void EnsureVisible(Button b)
@@ -408,7 +449,9 @@ partial class Shell : Window
             var l=t.Items[tiles.Children.Count];
             var box=new StackPanel{Orientation=t.List?Orientation.Horizontal:Orientation.Vertical,Margin=t.List?new(4,3,0,3):new(0,9,0,0)};
             var icon=new Grid{Width=t.Size,Height=t.Size};
-            icon.Children.Add(new TextBlock{Text="◫",FontSize=t.Size*0.7,Foreground=B("Muted"),HorizontalAlignment=HorizontalAlignment.Center});
+            var placeholder=new TextBlock{Text="◫",FontSize=t.Size*0.7,HorizontalAlignment=HorizontalAlignment.Center};
+            placeholder.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
+            icon.Children.Add(placeholder);
             var image=new Image{Stretch=Stretch.Uniform};
             icon.Children.Add(image);box.Children.Add(icon);
             var name=new TextBlock{Text=l.Name,TextAlignment=t.List?TextAlignment.Left:TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center,

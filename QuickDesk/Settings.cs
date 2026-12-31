@@ -11,7 +11,8 @@ partial class Shell
         var next=Store.Decode(Store.Encode(D));
         var o=next.Settings;
         var nav=new StackPanel{Width=70,Margin=new(1,3,1,0)};
-        var rail=new Border{BorderThickness=new(0,0,1,0),BorderBrush=B("Line"),Child=nav};
+        var rail=new Border{BorderThickness=new(0,0,1,0),Child=nav};
+        rail.SetResourceReference(Border.BorderBrushProperty,"Line");
         var root=new DockPanel();
         root.Children.Add(rail);
         var pages=new[]{new StackPanel(),new StackPanel(),new StackPanel()};
@@ -92,7 +93,16 @@ partial class Shell
         }
         Hover("分组",o.HoverGroup,v=>o.HoverGroup=v,o.GroupDelay,v=>o.GroupDelay=v);
         Hover("标签",o.HoverTag,v=>o.HoverTag=v,o.TagDelay,v=>o.TagDelay=v);
-        var theme=new ComboBox{ItemsSource=new[]{"dark.xml","light.xml"},SelectedItem=o.Theme};
+        var theme=new ComboBox{SelectedValuePath="Tag"};
+        theme.Items.Add(new ComboBoxItem{Content="跟随系统",Tag="system"});
+        theme.Items.Add(new ComboBoxItem{Content="浅色",Tag="light"});
+        theme.Items.Add(new ComboBoxItem{Content="深色",Tag="dark"});
+        theme.SelectedValue=o.Theme;
+        theme.SelectionChanged+=(_,_)=>{
+            if(theme.SelectedValue is not string mode)return;
+            previewTheme=mode;
+            App.Theme(mode);
+        };
         Field(2,"主题",theme);
         Field(2,"分组栏宽(默认76)",Number(2,"分组栏宽",o.GroupWidth,v=>o.GroupWidth=v,36,500),Check(2,"分组栏宽度自适应",o.AutoGroup,v=>o.AutoGroup=v,false));
         Field(2,"标签栏宽(默认72)",Number(2,"标签栏宽",o.TagWidth,v=>o.TagWidth=v,36,500),Check(2,"标签栏高度自适应",o.AutoTag,v=>o.AutoTag=v,false));
@@ -111,12 +121,17 @@ partial class Shell
         Check(2,"链接名称单行显示",o.Single,v=>o.Single=v);
         Check(2,"显示链接提示",o.Tips,v=>o.Tips=v);
         Select(0);
-        return Form("设置",528,448,root,()=>{
+        var dialog=Form("设置",528,448,root,()=>{
             foreach(var action in saves)action();
-            o.Theme=(string)theme.SelectedItem;o.ToggleKey=key.Text;o.SearchKey=search.Text;
+            o.Theme=(string)theme.SelectedValue;o.ToggleKey=key.Text;o.SearchKey=search.Text;
             foreach(var box in new[]{key,search})if(box.Text!="")
                 try{HotKeys.Parse(box.Text);}catch{Select(1);box.Focus();throw;}
             ApplyConfig(next,boot==startup?null:boot);
         },true);
+        dialog.Closed+=(_,_)=>{
+            previewTheme=null;
+            App.Theme(S.Theme);
+        };
+        return dialog;
     }
 }

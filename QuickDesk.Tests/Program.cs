@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Diagnostics;
@@ -39,7 +40,7 @@ class Program
         SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());
         var app=new App(false);
         app.InitializeComponent();
-        App.Theme(false);
+        App.Theme("system");
         try
         {
             Data();
@@ -55,6 +56,13 @@ class Program
         var store=new Store();
         var d=store.Load();
         Check(d.Pages.Single().Items.Count==0&&d.Settings.Size==32,"empty page");
+        Check(d.Settings.Theme=="system","new profile follows Windows");
+        d.Settings.Theme="dark.xml";
+        Check(Store.Decode(JsonSerializer.Serialize(d)).Settings.Theme=="system","legacy default follows Windows");
+        d.Settings.Theme="light.xml";
+        Check(Store.Decode(JsonSerializer.Serialize(d)).Settings.Theme=="light","legacy light choice retained");
+        d.Settings.Theme="dark";
+        Check(Store.Decode(Store.Encode(d)).Settings.Theme=="dark","explicit dark choice retained");
         var first=d.Current!;
         var a=first.Current!;
         var b=d.NewTag(first,"常用");
@@ -129,7 +137,7 @@ class Program
             ScreenHost.EdgeOf(new(-420,25,419,570),area,false)==DockSide.Right,"corner + negative screen geometry");
         var options=new Options{Hidden=true,NoTray=true,Edge=false,SearchKey="",ToggleKey="",Pin=false};
         foreach(var prop in typeof(Options).GetProperties().Where(p=>p.PropertyType==typeof(bool)))prop.SetValue(options,!(bool)prop.GetValue(options)!);
-        options.GroupDelay=500;options.TagDelay=20;options.Limit=10;options.Theme="light.xml";options.Align=TextAlignment.Right;
+        options.GroupDelay=500;options.TagDelay=20;options.Limit=10;options.Theme="light";options.Align=TextAlignment.Right;
         d.Settings=options;store.Save(d);
         Check(Store.Encode(store.Load())==Store.Encode(d),"settings round trip");
     }
@@ -200,7 +208,17 @@ class Program
         Check(Visuals<CheckBox>(dialog).Count()==10&&Visuals<TextBox>(dialog).Count()==5,"action controls");
         Select(2);Snap(dialog,"07-appearance");
         Check(Visuals<CheckBox>(dialog).Count()==10,"appearance controls");
+        var theme=Visuals<ComboBox>(dialog).Single();
+        Check(theme.SelectedValue as string=="system","default theme selection");
+        string original=main.surface.Background.ToString();
+        theme.SelectedValue="light";Pump();
+        Check(main.surface.Background.ToString()=="#FFFAFAFA"&&dialog.Background.ToString()=="#FFFAFAFA"&&
+            ((Button)main.tags.Children[0]).Background.ToString()=="#FFCCD9E5","light preview including selected tab");
+        theme.SelectedValue="dark";Pump();
+        Check(main.surface.Background.ToString()=="#FF3B3B3B"&&dialog.Background.ToString()=="#FF3B3B3B","dark preview");
+        if(original=="#FF3B3B3B")theme.SelectedValue="light";
         dialog.Close();Check(!d.Settings.Hidden,"cancel across tabs");
+        Check(main.surface.Background.ToString()==original&&d.Settings.Theme=="system","cancel restores theme");
         var h=new WindowInteropHelper(main).Handle;
         using var keys=new HotKeys(h);
         string combo="Ctrl + Shift + F22";
@@ -222,12 +240,13 @@ class Program
             Select(1);
             Visuals<TextBox>(dialog).ElementAt(2).Text="11";
             Select(2);
-            Visuals<ComboBox>(dialog).Single().SelectedIndex=1;
+            Visuals<ComboBox>(dialog).Single().SelectedValue="light";
             Click(Visuals<Button>(dialog).Single(b=>b.Content as string=="确定"));
         });
         Check(dialog.ShowDialog()==true,"settings OK");
         var persisted=store.Load();
-        Check(persisted.Settings.Hidden&&persisted.Settings.Limit==11&&persisted.Settings.Theme=="light.xml","three tabs persisted together");
+        Check(persisted.Settings.Hidden&&persisted.Settings.Limit==11&&persisted.Settings.Theme=="light"&&
+            main.surface.Background.ToString()=="#FFFAFAFA","three tabs persisted together and light theme applied");
         Snap(main,"light");
         var big=persisted.Current!.Current!;
         for(int i=0;i<10000;i++)big.Items.Add(new Link{Name="工具"+i,Target=Environment.ProcessPath!});

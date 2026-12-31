@@ -33,24 +33,25 @@ static class Published
         {
             main.WaitForInputIdle(5000);
             Thread.Sleep(400);
-            Wait(()=>!main.HasExited&&main.MainWindowHandle==0,"hidden startup, no tray or keys");
-            void Wake()
+            // An input method can create its own visible window in the same process.
+            var shellCondition=new AndCondition(
+                new PropertyCondition(AutomationElement.ProcessIdProperty,main.Id),
+                new PropertyCondition(AutomationElement.NameProperty,Product.Name),
+                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Window));
+            IntPtr ShellHandle()=>AutomationElement.RootElement.FindFirst(TreeScope.Children,shellCondition)?.Current.NativeWindowHandle??0;
+            Wait(()=>!main.HasExited&&ShellHandle()==0,"hidden startup, no tray or keys");
+            IntPtr Wake()
             {
                 using var second=Start();
                 Wait(()=>second.HasExited&&second.ExitCode==0,"second process exited");
-                Thread.Sleep(500);
-                main.Refresh();
-                Console.WriteLine(main.HasExited?"exited "+main.ExitCode:"main "+main.MainWindowHandle+" "+main.MainWindowTitle);
-                foreach(AutomationElement own in AutomationElement.RootElement.FindAll(TreeScope.Children,new PropertyCondition(AutomationElement.ProcessIdProperty,main.Id)))
-                    Console.WriteLine($"app window {own.Current.NativeWindowHandle} {own.Current.ClassName} {own.Current.Name}");
-                Wait(()=>{main.Refresh();return main.MainWindowHandle!=0&&IsWindowVisible(main.MainWindowHandle);},"same PID visible");
+                IntPtr handle=0;
+                Wait(()=>{handle=ShellHandle();return handle!=0&&IsWindowVisible(handle);},"same PID visible");
+                return handle;
             }
-            Wake();
-            var window=main.MainWindowHandle;
+            var window=Wake();
             PostMessage(window,0x10,0,0);
             Wait(()=>!IsWindowVisible(window)&&!main.HasExited,"close hides");
-            Wake();
-            var peer=AutomationElement.FromHandle(main.MainWindowHandle);
+            var peer=AutomationElement.FromHandle(Wake());
             Invoke(Find(peer,"主菜单")??throw new Exception("missing menu"));
             AutomationElement? exit=null;
             Wait(()=>{

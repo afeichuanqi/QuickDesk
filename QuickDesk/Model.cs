@@ -67,7 +67,7 @@ class Options
     public bool HoverTag {get;set;}
     public int GroupDelay {get;set;}
     public int TagDelay {get;set;}
-    public string Theme {get;set;}="dark.xml";
+    public string Theme {get;set;}="system";
     public int GroupWidth {get;set;}=72;
     public bool AutoGroup {get;set;}
     public int TagWidth {get;set;}=72;
@@ -223,7 +223,13 @@ class Desk
            s.Width is <250 or >20000 || s.Height is <160 or >20000 || s.Limit<0||s.GroupDelay<0||s.TagDelay<0||
            s.ToggleKey==null||s.SearchKey==null||s.Align is not (TextAlignment.Left or TextAlignment.Center or TextAlignment.Right))
             throw new InvalidDataException("布局或操作设置无效。");
-        if(s.Theme!="light.xml") s.Theme="dark.xml";
+        // Older releases wrote dark.xml even when the user never chose a theme.
+        s.Theme=s.Theme switch
+        {
+            "light.xml" or "light"=>"light",
+            "dark"=>"dark",
+            _=>"system"
+        };
         foreach(var l in Links)
         {
             if(!Enum.IsDefined(l.Kind)||string.IsNullOrWhiteSpace(l.Target)||l.Key==null||l.Icon==null||l.Work==null||l.Args==null||l.Remark==null||

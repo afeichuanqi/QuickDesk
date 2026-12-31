@@ -170,6 +170,9 @@ static class ScreenHost
     [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+    [DllImport("user32.dll",EntryPoint="GetCursorPos")]public static extern bool TryGetCursorPosition(out Drawing.Point cursor);
+    [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    public static bool PrimaryButtonDown=>GetAsyncKeyState(Forms.SystemInformation.MouseButtonsSwapped?0x02:0x01)<0;
     public static void DisableMaximize(IntPtr hwnd)
     {
         int style=GetWindowStyle(hwnd,WindowStyleIndex);
@@ -232,9 +235,18 @@ static class ScreenHost
         var area=Forms.Screen.FromRectangle(rect).WorkingArea;
         var sides=EdgeOf(rect,area,corners,distance);
         if(sides==DockSide.None)return;
-        int x=sides.HasFlag(DockSide.Left)?area.Left:sides.HasFlag(DockSide.Right)?area.Right-rect.Width:rect.X;
-        int y=sides.HasFlag(DockSide.Top)?area.Top:sides.HasFlag(DockSide.Bottom)?area.Bottom-rect.Height:rect.Y;
-        Fit(hwnd,x,y);
+        FitToEdge(hwnd,rect,area,sides);
+    }
+    public static Drawing.Rectangle FitToEdge(IntPtr hwnd,Drawing.Rectangle rect,Drawing.Rectangle area,DockSide sides)
+    {
+        var fitted=FitBounds(rect,area);
+        if(sides.HasFlag(DockSide.Left))fitted.X=area.Left;
+        else if(sides.HasFlag(DockSide.Right))fitted.X=area.Right-fitted.Width;
+        if(sides.HasFlag(DockSide.Top))fitted.Y=area.Top;
+        else if(sides.HasFlag(DockSide.Bottom))fitted.Y=area.Bottom-fitted.Height;
+        if(fitted!=rect && SetWindowPos(hwnd,IntPtr.Zero,fitted.X,fitted.Y,fitted.Width,fitted.Height,0x14))
+            return Rect(hwnd);
+        return rect;
     }
     public static DockSide DockedEdgeAt(Drawing.Point cursor,Drawing.Rectangle docked,Drawing.Rectangle area,
         Drawing.Rectangle bounds,DockSide sides,int distance)

@@ -43,8 +43,10 @@ partial class Shell
         var dialog=new Window{Style=(Style)FindResource("Frame"),Title=title,Width=w,Height=h,Owner=this,
             ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,Topmost=Topmost};
         var layout=new DockPanel();
-        var bar=new DockPanel{Background=B("Bar"),Height=31};
-        var close=Btn("×",dialog.Close,25,false);close.FontSize=20;close.Foreground=B("Muted");
+        var bar=new DockPanel{Height=31};
+        bar.SetResourceReference(Panel.BackgroundProperty,"Bar");
+        var close=Btn("×",dialog.Close,25,false);close.FontSize=20;
+        close.SetResourceReference(Button.ForegroundProperty,"Muted");
         DockPanel.SetDock(close,Dock.Right);bar.Children.Add(close);
         var caption=Label((settings?"⚙  ":"")+title);caption.Margin=new(8,0,0,0);bar.Children.Add(caption);
         bar.MouseLeftButtonDown+=(_,e)=>{if(!e.Handled)dialog.DragMove();};
@@ -60,13 +62,14 @@ partial class Shell
         DockPanel.SetDock(buttons,Dock.Right);bottom.Children.Add(buttons);
         if(settings)
         {
-            var links=Line(Btn("更新记录",()=>Help("更新记录.txt"),68,false),Btn("帮助",()=>Help(),40,false),Btn("打赏",()=>Online(false),40,false));
-            foreach(Button b in links.Children){b.Foreground=B("Blue");b.Content=new TextBlock{Text=(string)b.Content,TextDecorations=TextDecorations.Underline};}
-            DockPanel.SetDock(links,Dock.Right);bottom.Children.Add(links);
-            var version=Label("v"+Product.Version.ToString(3));version.Foreground=B("Muted");bottom.Children.Add(version);
+            var version=Label("v"+Product.Version.ToString(3));
+            version.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
+            bottom.Children.Add(version);
         }
         DockPanel.SetDock(bottom,Dock.Bottom);layout.Children.Add(bottom);layout.Children.Add(content);
-        dialog.Content=new Border{BorderBrush=B("Line"),BorderThickness=new(1),Child=layout};
+        var frame=new Border{BorderThickness=new(1),Child=layout};
+        frame.SetResourceReference(Border.BorderBrushProperty,"Line");
+        dialog.Content=frame;
         return dialog;
     }
     static string Required(TextBox box,string label)

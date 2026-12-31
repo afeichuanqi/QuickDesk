@@ -12,8 +12,23 @@ public partial class App : Application
     Mutex? single;
     EventWaitHandle? wake;
     RegisteredWaitHandle? listener;
-    internal static void Theme(bool light)
+    static bool? appliedLight;
+    static bool SystemUsesLightTheme()
     {
+        try
+        {
+            const string key=@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+            return Registry.GetValue(key,"AppsUseLightTheme",1) is not 0;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return true;
+        }
+    }
+    internal static void Theme(string mode)
+    {
+        bool light=mode switch{"light"=>true,"dark"=>false,_=>SystemUsesLightTheme()};
+        if(appliedLight==light)return;
         void Set(string key,string dark,string white)
         {
             var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(light?white:dark));
@@ -30,6 +45,7 @@ public partial class App : Application
         Set("Muted","#94A1AF","#556779");
         Set("Blue","#42A9EE","#0066B0");
         Set("Accent","#0072C9","#0072C9");
+        appliedLight=light;
     }
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -59,7 +75,7 @@ public partial class App : Application
                     if(File.Exists(store.FileName+suffix))File.Move(store.FileName+suffix,dest+suffix);
                 store.Save(data);
             }
-            Theme(data.Settings.Theme=="light.xml");
+            Theme(data.Settings.Theme);
             var shell=new Shell(store,data);
             MainWindow=shell;
             listener=ThreadPool.RegisterWaitForSingleObject(wake,(_,_)=>Dispatcher.InvokeAsync(()=>shell.Reveal()),null,-1,false);

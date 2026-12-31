@@ -37,6 +37,11 @@
      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True">
+     <Setter Property="Background" Value="{DynamicResource Hover}"/>
+    </Trigger>
+   </Style.Triggers>
  </Style>
  <Style TargetType="TextBox">
   <Setter Property="Background" Value="{DynamicResource Input}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="BorderBrush" Value="{DynamicResource Muted}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Height" Value="24"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="3,0"/>
@@ -46,8 +51,8 @@
   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
    <StackPanel Orientation="Horizontal">
-    <Border Background="White" BorderBrush="#AAA" BorderThickness="1" Width="16" Height="16" Margin="0,0,5,0">
-     <Path x:Name="mark" Stroke="#218CF4" StrokeThickness="2" Data="M 2,7 L 6,11 12,4" Visibility="Hidden"/>
+    <Border Background="{DynamicResource Input}" BorderBrush="{DynamicResource Muted}" BorderThickness="1" Width="16" Height="16" Margin="0,0,5,0">
+     <Path x:Name="mark" Stroke="{DynamicResource Blue}" StrokeThickness="2" Data="M 2,7 L 6,11 12,4" Visibility="Hidden"/>
     </Border>
     <ContentPresenter VerticalAlignment="Center"/>
    </StackPanel>
@@ -75,11 +80,15 @@
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="ComboBoxItem">
+  <Setter Property="Background" Value="Transparent"/>
   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
    <Border Background="{TemplateBinding Background}" Padding="5,3"><ContentPresenter/></Border>
   </ControlTemplate></Setter.Value></Setter>
-  <Style.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger></Style.Triggers>
+  <Style.Triggers>
+   <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource Line}"/></Trigger>
+   <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+  </Style.Triggers>
  </Style>
  <Style TargetType="ContextMenu">
   <Setter Property="FontFamily" Value="Microsoft YaHei UI"/><Setter Property="FontSize" Value="13"/>

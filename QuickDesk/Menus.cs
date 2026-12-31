@@ -6,7 +6,13 @@ partial class Shell
     static MenuItem Add(ItemsControl parent,string label,Action? run=null,string glyph="",bool enabled=true)
     {
         var m=new MenuItem{Header=label,IsEnabled=enabled};
-        if(glyph!="")m.Icon=new TextBlock{Text=glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=15,Foreground=glyph=="\uE711"?Brushes.IndianRed:B("Blue"),HorizontalAlignment=HorizontalAlignment.Center};
+        if(glyph!="")
+        {
+            var icon=new TextBlock{Text=glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=15,HorizontalAlignment=HorizontalAlignment.Center};
+            if(glyph=="\uE711")icon.Foreground=Brushes.IndianRed;
+            else icon.SetResourceReference(TextBlock.ForegroundProperty,"Blue");
+            m.Icon=icon;
+        }
         if(run!=null)m.Click+=(_,e)=>{e.Handled=true;run();};
         parent.Items.Add(m);
         return m;
@@ -36,8 +42,8 @@ partial class Shell
         Add(m,"重建所有图标",()=>RefreshIcons(null),"\uE72C");
         Add(m,"清理存储碎片",Compact,"\uE74D");
         Sep(m);Styles(m,null);Sep(m);
-        Add(m,"更新",()=>Online(true),"\uE895");
-        Add(m,"帮助说明",()=>Help(),"\uE897");
+        Add(m,"更新",OpenReleases,"\uE895");
+        Add(m,"帮助说明",OpenReleases,"\uE897");
         Add(m,"关闭",Quit,"\uE711");
         return m;
     }
