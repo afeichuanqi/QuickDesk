@@ -2,6 +2,20 @@
 
 QuickDesk 是一款面向 Windows 的桌面快捷启动器。通过分组和标签整理常用程序、文件、文件夹、网址及系统功能，并使用快捷键或搜索快速打开。
 
+## 界面预览
+
+**主界面**
+
+![QuickDesk 主界面](docs/images/main.png)
+
+**常规设置**
+
+![QuickDesk 常规设置](docs/images/settings-general.png)
+
+**界面设置**
+
+![QuickDesk 界面设置](docs/images/settings-appearance.png)
+
 ## 功能
 
 - 使用分组和标签整理条目，支持拖放添加文件及调整顺序。
