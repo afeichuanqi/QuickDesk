@@ -187,25 +187,84 @@ record ImportResult(List<Link> Added,List<string> Duplicates,List<string> Failed
     public static ImportResult Scan(string[] paths,Link[] existing)
     {
         var result=new ImportResult([],[],[]);
-        var seen=existing.Select(l=>l.Actual()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seen=existing.Select(LaunchKey).ToHashSet();
         foreach(var path in paths)
         {
             try
             {
-                Link l;
-                if(Product.Web(path))l=new(){Name=new Uri(path).Host,Target=path,Kind=Kind.Url};
-                else
-                {
-                    var file=Product.Resolve(path);
-                    if(!File.Exists(file)&&!Directory.Exists(file))throw new IOException("目标不可访问");
-                    l=Link.Local(file);
-                }
-                if(!seen.Add(l.Actual()))result.Duplicates.Add(path);
+                var l=Product.Web(path)?new Link{Name=new Uri(path).Host,Target=path,Kind=Kind.Url}:ReadLocal(path);
+                if(!seen.Add(LaunchKey(l)))result.Duplicates.Add(path);
                 else result.Added.Add(l);
             }
             catch(Exception e){result.Failed.Add(path+" · "+e.Message);}
         }
         return result;
+    }
+
+    static (Kind Kind,string Target,string Args,string Work) LaunchKey(Link link)
+    {
+        var target=link.Actual();
+        if(link.Kind!=Kind.Local)return (link.Kind,target.ToUpperInvariant(),"","");
+        var work=link.Work==""?Path.GetDirectoryName(target)??"":Product.Resolve(link.Work);
+        return (link.Kind,target.ToUpperInvariant(),link.Args,Path.TrimEndingDirectorySeparator(work).ToUpperInvariant());
+    }
+
+    static Link ReadLocal(string path)
+    {
+        var file=Product.Resolve(path);
+        var args="";
+        var work="";
+        string? name=null;
+        var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while(true)
+        {
+            if(Directory.Exists(file))break;
+            if(!File.Exists(file))throw new IOException("目标不可访问："+file);
+            var ext=Path.GetExtension(file).ToLowerInvariant();
+            if(ext is not (".lnk" or ".url"))break;
+            if(!visited.Add(file))throw new IOException("快捷方式循环引用");
+
+            if(name==null)
+            {
+                var title=Path.GetFileNameWithoutExtension(file);
+                name=string.IsNullOrWhiteSpace(title)?Path.GetFileName(file):title;
+            }
+            var shortcut=ReadShortcut(file,ext==".url");
+            if(ext==".url")
+            {
+                if(!Product.Web(shortcut.Target))throw new IOException("快捷方式没有有效的 HTTP 或 HTTPS 网址");
+                return new(){Name=name,Target=shortcut.Target,Kind=Kind.Url};
+            }
+
+            var target=Environment.ExpandEnvironmentVariables(shortcut.Target.Trim('"'));
+            if(!Path.IsPathFullyQualified(target))throw new IOException("无法定位快捷方式的目标");
+            args=shortcut.Args;
+            work=shortcut.Work==""?"":Path.GetFullPath(Environment.ExpandEnvironmentVariables(shortcut.Work.Trim('"')),Path.GetDirectoryName(file)!);
+            file=Path.GetFullPath(target);
+        }
+
+        var link=Link.Local(file);
+        if(name!=null)link.Name=name;
+        link.Args=args;
+        link.Work=work;
+        return link;
+    }
+
+    static (string Target,string Args,string Work) ReadShortcut(string file,bool internet)
+    {
+        var type=Type.GetTypeFromProgID("WScript.Shell",throwOnError:true)!;
+        dynamic shell=Activator.CreateInstance(type)!;
+        try
+        {
+            dynamic shortcut=shell.CreateShortcut(file);
+            try
+            {
+                string target=shortcut.TargetPath;
+                return internet?(target,"",""):(target,(string)shortcut.Arguments,(string)shortcut.WorkingDirectory);
+            }
+            finally{Marshal.ReleaseComObject((object)shortcut);}
+        }
+        finally{Marshal.ReleaseComObject((object)shell);}
     }
 }
 

@@ -75,19 +75,36 @@ class Program
         dynamic shortcut=shell.CreateShortcut(lnk);
         shortcut.TargetPath=Environment.ProcessPath;
         shortcut.WorkingDirectory=dir;
-        shortcut.Arguments="--probe \""+Path.Combine(dir,"链接运行.txt")+"\"";
+        const string shortcutArgs="--probe \"链接运行.txt\"";
+        shortcut.Arguments=shortcutArgs;
         shortcut.Save();
-        var batch=ImportResult.Scan([file,dir,lnk,file,"https://example.test/page",Path.Combine(dir,"missing")],[]);
-        Check(batch.Added.Count==4&&batch.Duplicates.Count==1&&batch.Failed.Count==1,"batch with file, folder, lnk, URL, duplicate, missing");
+
+        var folderShortcut=Path.Combine(dir,"目录快捷方式.lnk");
+        dynamic folderLink=shell.CreateShortcut(folderShortcut);
+        folderLink.TargetPath=dir;
+        folderLink.Save();
+        var brokenShortcut=Path.Combine(dir,"无效快捷方式.lnk");
+        dynamic brokenLink=shell.CreateShortcut(brokenShortcut);
+        brokenLink.TargetPath=Path.Combine(dir,"missing.exe");
+        brokenLink.Save();
+        var urlShortcut=Path.Combine(dir,"网页快捷方式.url");
+        const string url="https://example.test/page";
+        File.WriteAllText(urlShortcut,"[InternetShortcut]\r\nURL="+url+"\r\n");
+
+        var batch=Task.Run(()=>ImportResult.Scan([file,dir,lnk,file,urlShortcut,url,brokenShortcut],[])).GetAwaiter().GetResult();
+        Check(batch.Added.Count==4&&batch.Duplicates.SequenceEqual([file,url])&&batch.Failed.Count==1&&batch.Failed[0].StartsWith(brokenShortcut),"batch imports targets and reports duplicates and broken shortcuts");
+        var imported=batch.Added[2];
+        Check(imported.Name=="测试 链接"&&imported.Target==Environment.ProcessPath&&imported.Args==shortcutArgs&&imported.Work==dir,"shortcut keeps name, real target, arguments and working directory");
+        Check(batch.Added[3].Kind==Kind.Url&&batch.Added[3].Target==url,"Internet shortcut saves the website URL");
+        var folderImport=ImportResult.Scan([folderShortcut,dir],[]);
+        Check(folderImport.Added.Single().Target==dir&&folderImport.Duplicates.SequenceEqual([dir]),"folder shortcut saves the real folder and deduplicates against its path");
+        Check(ImportResult.Scan([lnk,Environment.ProcessPath!],[imported]).Added.Single().Args=="","same executable can be added with distinct arguments");
         a.Items.AddRange(batch.Added);
         var link=new Link{Name="计算器",Target="calc",Kind=Kind.System,Count=5};
         a.Items.Add(link);
         var local=a.Items[0];
         local.Work=dir;local.Args="\"中文 参数\"";local.Icon=Environment.ProcessPath!;
         Check(local.Command().Arguments==local.Args&&local.Command().WorkingDirectory==dir&&local.Command().FileName==file,"path / work / args");
-        Check(a.Items[2].Command().Arguments==""&&a.Items[2].Command().WorkingDirectory=="","lnk keeps embedded arguments");
-        using(var p=Process.Start(a.Items[2].Command()))p?.WaitForExit(5000);
-        Check(SpinWait.SpinUntil(()=>File.Exists(Path.Combine(dir,"链接运行.txt")),5000),"launch actual .lnk to isolated self probe");
         Check(Product.Actions.Count==5&&link.Command().FileName.EndsWith("calc.exe")&&!Product.Web("file:///c:/bad"),"system actions and URL allow-list");
         Desk.Move(first.Tags,second.Tags,a,0);
         Desk.Move(a.Items,a.Items,link,0);
@@ -108,6 +125,9 @@ class Program
         Check(local.Target==file&&local.Work==dir&&local.Args=="\"中文 参数\""&&link.Target=="calc","absolute conversion preserves args");
         a.Items.Clear();store.Save(d);
         Check(File.ReadAllText(file)=="hello"&&File.Exists(lnk),"clear preserves source");
+        File.Delete(lnk);
+        using(var p=Process.Start(loaded.Links.Single(l=>l.Id==imported.Id).Command()))p?.WaitForExit(5000);
+        Check(SpinWait.SpinUntil(()=>File.Exists(Path.Combine(dir,"链接运行.txt")),5000),"reloaded shortcut launches with arguments and working directory after original is deleted");
         d=Store.Decode(File.ReadAllText(backup));store.Save(d);
         var saved=Store.Encode(d);
         Check(Throws(()=>Store.Decode("{}"))&&Throws(()=>Store.Decode(saved.Replace("\"Schema\":1","\"Schema\":9"))),"invalid backup rejected");
@@ -124,7 +144,7 @@ class Program
         foreach(string query in new[]{"计算器","jisuanqi","jsq","开发工具","EXAMPLE.TEST","中文 目录"})
             Check(Finder.Local(all,query,0,default).Length>0,"search "+query);
         Check(Finder.Local(all,"开发工具",2,default).Length==2,"limit");
-        Check(Finder.MergeExternal([file,file,dir,lnk,obsolete.Target],all).Length==1,"external dedup");
+        Check(Finder.MergeExternal([file,file,dir,imported.Target,obsolete.Target],all).Single().Item.Target==obsolete.Target,"external dedup");
         Check(Throws(()=>Finder.External("test",all,default).GetAwaiter().GetResult()),"missing Everything CLI");
         Check(Throws(()=>Link.Local(Path.Combine(dir,"bad")).Command()),"missing launch target");
         var extra=Enumerable.Range(0,10000).Select(i=>new Hit(first,b,new Link{Name="工具"+i,Target="C:\\Tools\\"+i})).ToArray();
