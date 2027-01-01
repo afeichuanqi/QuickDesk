@@ -42,7 +42,14 @@ partial class Shell
         Add(m,"重建所有图标",()=>RefreshIcons(null),"\uE72C");
         Add(m,"清理存储碎片",Compact,"\uE74D");
         Sep(m);Styles(m,null);Sep(m);
-        Add(m,"更新",OpenReleases,"\uE895");
+        var update=Add(m,"更新",UpdateApp,"\uE895");
+        var dot=new System.Windows.Shapes.Ellipse{Width=7,Height=7,Fill=updateDot.Fill,
+            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};
+        dot.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=updateDot});
+        var icon=(TextBlock)update.Icon;
+        update.Icon=null;
+        update.Icon=new Grid{Height=20,Children={icon,dot},VerticalAlignment=VerticalAlignment.Center};
+        icon.VerticalAlignment=VerticalAlignment.Center;
         Add(m,"帮助说明",OpenReleases,"\uE897");
         Add(m,"关闭",Quit,"\uE711");
         return m;

@@ -73,6 +73,10 @@ static class Icons
     }
     [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
     static extern IntPtr SHGetFileInfo(string file,uint attr,out Info info,uint size,uint flags);
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr SHGetFileInfo(IntPtr pidl,uint attr,out Info info,uint size,uint flags);
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+    static extern int SHParseDisplayName(string name,IntPtr context,out IntPtr pidl,uint attrs,IntPtr result);
     [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
     static readonly SemaphoreSlim slots=new(5);
     static readonly ConcurrentDictionary<string,ImageSource> cache=new();
@@ -107,9 +111,17 @@ static class Icons
     }
     static BitmapSource? ReadShellIcon(string path,bool byFileType=false)
     {
-        const uint iconFlag=0x100, useFileAttributes=0x10, normalFile=0x80;
-        uint flags=iconFlag|(byFileType?useFileAttributes:0);
-        var result=SHGetFileInfo(path,normalFile,out var i,(uint)Marshal.SizeOf<Info>(),flags);
+        const uint iconFlag=0x100, useFileAttributes=0x10, normalFile=0x80, usePidl=0x8;
+        var size=(uint)Marshal.SizeOf<Info>();
+        IntPtr result;
+        Info i;
+        if(Product.WindowsApp(path))
+        {
+            if(SHParseDisplayName(path,0,out var pidl,0,0)<0)return null;
+            try{result=SHGetFileInfo(pidl,0,out i,size,iconFlag|usePidl);}
+            finally{Marshal.FreeCoTaskMem(pidl);}
+        }
+        else result=SHGetFileInfo(path,normalFile,out i,size,iconFlag|(byFileType?useFileAttributes:0));
         if(i.Icon==IntPtr.Zero)return null;
         try
         {
@@ -192,13 +204,24 @@ record ImportResult(List<Link> Added,List<string> Duplicates,List<string> Failed
         {
             try
             {
-                var l=Product.Web(path)?new Link{Name=new Uri(path).Host,Target=path,Kind=Kind.Url}:ReadLocal(path);
+                var l=Read(path);
                 if(!seen.Add(LaunchKey(l)))result.Duplicates.Add(path);
                 else result.Added.Add(l);
             }
             catch(Exception e){result.Failed.Add(path+" · "+e.Message);}
         }
         return result;
+    }
+
+    static Link Read(string path)
+    {
+        if(Product.Web(path))return new Link{Name=new Uri(path).Host,Target=path,Kind=Kind.Url};
+        if(!path.StartsWith(Product.AppPrefix,StringComparison.OrdinalIgnoreCase))return ReadLocal(path);
+        var (name,target)=ShellDrop.ResolveApp(path);
+        if(Product.WindowsApp(target))return new Link{Name=name,Kind=Kind.WindowsApp,Target=target};
+        var link=ReadLocal(target);
+        if(!string.IsNullOrWhiteSpace(name))link.Name=name;
+        return link;
     }
 
     static (Kind Kind,string Target,string Args,string Work) LaunchKey(Link link)

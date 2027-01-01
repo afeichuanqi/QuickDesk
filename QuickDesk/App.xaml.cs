@@ -80,6 +80,7 @@ public partial class App : Application
             MainWindow=shell;
             listener=ThreadPool.RegisterWaitForSingleObject(wake,(_,_)=>Dispatcher.InvokeAsync(()=>shell.Reveal()),null,-1,false);
             shell.Start();
+            shell.WatchUpdates();
         }
         catch(Exception ex){MessageBox.Show(ex.Message,Product.Name);Shutdown(1);}
     }

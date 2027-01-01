@@ -16,7 +16,7 @@ using System.Windows.Threading;
 using QuickDesk;
 using Rect=System.Drawing.Rectangle;
 
-class Program
+partial class Program
 {
     static int checks;
     static string output="";
@@ -33,6 +33,8 @@ class Program
     {
         if(args is ["--probe",var path]){File.WriteAllText(path,"OK");return 0;}
         if(args is ["--published",var exe])return Published.Run(Path.GetFullPath(exe));
+        if(args is ["--check-release"])return CheckLiveRelease().GetAwaiter().GetResult();
+        if(args is ["--check-start-app",var appId])return CheckStartApp(appId);
         output=Path.GetFullPath("artifacts/verification");
         Directory.CreateDirectory(output);
         Product.Root=Directory.CreateTempSubdirectory("QuickDesk_").FullName;
@@ -43,6 +45,8 @@ class Program
         App.Theme("system");
         try
         {
+            Task.Run(UpdateTests).GetAwaiter().GetResult();
+            DropTests();
             Data();
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             Screens();
@@ -203,6 +207,12 @@ class Program
         Check(xy[0].Y==xy[3].Y&&xy[4].Y>xy[3].Y&&xy[4].X==xy[0].X,"four columns");
         Snap(main,"01-main");Snap(main,"main-150",1.5);Snap(main,"main-200",2);
         var menu=main.MainMenu();var tags=main.TagMenu(page);
+        var badge=((Grid)menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"更新")).Icon).Children[1];
+        Check(main.updateDot.Visibility==Visibility.Collapsed&&badge.Visibility==Visibility.Collapsed,"no update badge before check");
+        main.ShowRelease(Updates.Parse("v99.0.0"));Pump();
+        Check(main.updateDot.IsVisible&&badge.Visibility==Visibility.Visible,"new release updates both badges on existing menus");
+        main.ShowRelease(Updates.Parse(Product.Version.ToString()));Pump();
+        Check(!main.updateDot.IsVisible&&badge.Visibility==Visibility.Collapsed,"current version clears both badges");
         string Names(ContextMenu m)=>string.Join("|",m.Items.OfType<MenuItem>().Select(x=>x.Header));
         Check(Names(menu)=="隐藏/显示标题栏|隐藏/显示分组|隐藏/显示标签|转换到绝对路径|转换到相对路径|快捷键管理|设置|重建所有图标|清理存储碎片|统一图标大小|统一查看方式|更新|帮助说明|关闭","14 main commands");
         Check(Names(tags)=="新建标签|重命名|删除标签|移动到|上移|下移|添加文件|添加文件夹|添加网址|添加系统功能|图标大小|查看方式|刷新本页图标|清空本页应用","14 tag commands");

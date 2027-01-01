@@ -54,9 +54,9 @@ partial class Shell
             Notice($"SQLite 整理完成，回收 {result} 个无引用缓存文件。");
         }catch(Exception e){Notice(e.Message);}
     }
-    async void OpenReleases()
+    void OpenReleases()=>OpenPage(Updates.Releases);
+    async void OpenPage(string url)
     {
-        const string url="https://github.com/afeichuanqi/QuickDesk/releases";
         try{await Task.Run(()=>{using var p=Process.Start(new ProcessStartInfo(url){UseShellExecute=true});});}
         catch(Exception e){Notice(e.Message);}
     }

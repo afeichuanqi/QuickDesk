@@ -78,6 +78,7 @@ partial class Shell : Window
             if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){Search();e.Handled=true;}
             if(e.Key==Key.Apps){OpenMenu(Keyboard.FocusedElement is Button b?b.Tag switch{Group g=>GroupMenu(g),Tag t=>TagMenu(t),Link l=>LinkMenu(l),_=>BackgroundMenu()}:BackgroundMenu());e.Handled=true;}
         };
+        DragEnter+=DragOverDesk;
         DragOver+=DragOverDesk;
         Drop+=DropOnDesk;
         DragLeave+=(_,_)=>Hold();
@@ -308,7 +309,12 @@ partial class Shell : Window
         if(quitting)return;
         Save();await writes;
         if(writeError!=null&&!Ask("数据尚未保存。\n"+writeError+"\n仍要退出吗？"))return;
+        Shutdown();
+    }
+    void Shutdown()
+    {
         quitting=true;
+        updateStop.Cancel();
         StopDockSlide();
         pulse.Stop();debounce.Stop();searchStop?.Cancel();pageStop.Cancel();hover?.Cancel();
         keys.Dispose();mouse.Dispose();tray?.Dispose();Close();Application.Current.Shutdown();

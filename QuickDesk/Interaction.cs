@@ -66,15 +66,14 @@ partial class Shell
     {
         Hold();hover?.Cancel();
         var target=Target(e.OriginalSource as DependencyObject);
-        bool external=e.Data.GetDataPresent(DataFormats.FileDrop)||e.Data.GetDataPresent(DataFormats.UnicodeText);
-        bool valid=source switch
+        e.Effects=source switch
         {
-            Group=>target is Group,
-            QuickDesk.Tag=>target is QuickDesk.Tag or Group,
-            Link=>target is QuickDesk.Tag or Link||body.IsMouseOver,
-            _=>external&&(target is QuickDesk.Tag||vm.Page!=null)
+            Group when target is Group=>DragDropEffects.Move,
+            QuickDesk.Tag when target is QuickDesk.Tag or Group=>DragDropEffects.Move,
+            Link when target is QuickDesk.Tag or Link||body.IsMouseOver=>DragDropEffects.Move,
+            null when !loading&&(target is QuickDesk.Tag||vm.Page!=null)=>ShellDrop.Effect(e.Data,e.AllowedEffects),
+            _=>DragDropEffects.None
         };
-        e.Effects=valid?(source==null?DragDropEffects.Copy:DragDropEffects.Move):DragDropEffects.None;
         e.Handled=true;
         if(tagBar.IsMouseOver)
         {
@@ -88,9 +87,18 @@ partial class Shell
         var target=Target(e.OriginalSource as DependencyObject);
         if(source==null)
         {
-            if((target as Tag??vm.Page) is not Tag page)return;
-            if(e.Data.GetData(DataFormats.FileDrop) is string[] files)Import(page,files);
-            else if(e.Data.GetData(DataFormats.UnicodeText) is string text&&Product.Web(text.Trim()))Import(page,[text.Trim()]);
+            e.Effects=DragDropEffects.None;
+            if(loading||(target as Tag??vm.Page) is not Tag page)return;
+            var effect=ShellDrop.Effect(e.Data,e.AllowedEffects);
+            if(effect==DragDropEffects.None)return;
+            try
+            {
+                var paths=ShellDrop.Read(e.Data);
+                if(paths.Length==0)return;
+                e.Effects=effect;
+                Import(page,paths);
+            }
+            catch(Exception ex){Notice("无法读取拖入的项目。\n"+ex.Message);}
             return;
         }
         if(target==source)return;

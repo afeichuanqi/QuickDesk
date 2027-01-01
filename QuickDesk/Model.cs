@@ -24,11 +24,11 @@ static class Product
     public static string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name);
     public static string Resolve(string path) => Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')), Root);
     public static bool Web(string s) => Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" && u.Host.Length > 0;
+    public const string AppPrefix=@"shell:AppsFolder\";
     public static bool WindowsApp(string target)
     {
-        const string prefix=@"shell:AppsFolder\";
-        if(!target.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))return false;
-        var parts=target[prefix.Length..].Split('!');
+        if(!target.StartsWith(AppPrefix,StringComparison.OrdinalIgnoreCase))return false;
+        var parts=target[AppPrefix.Length..].Split('!');
         return parts.Length==2&&parts.All(p=>p.Length>0&&p.All(c=>char.IsAsciiLetterOrDigit(c)||c is '_' or '.' or '-'));
     }
     public static readonly Dictionary<string,(string Name,string File,string Args)> Actions = new()

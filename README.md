@@ -41,7 +41,7 @@ dotnet restore QuickDesk.slnx
 dotnet run --project QuickDesk/QuickDesk.csproj
 ```
 
-启动后，可在窗口空白处右键新建分组、标签和条目，也可以将文件或文件夹拖入当前标签页。右键条目可进行编辑、移动或删除。
+启动后，可在窗口空白处右键新建分组、标签和条目。可以将文件、文件夹或 Windows 开始菜单中的应用拖入当前标签页，也可以直接拖到指定标签上。右键条目可进行编辑、移动或删除。
 
 默认快捷键：
 
@@ -54,6 +54,12 @@ dotnet run --project QuickDesk/QuickDesk.csproj
 
 全局快捷键可在主菜单的“快捷键管理”中修改。如果快捷键已被其他程序占用，请更换组合键。
 
+## 检查更新
+
+QuickDesk 启动时会在后台检查 GitHub 上的最新正式版，随后每 6 小时检查一次。发现新版本时，标题栏的主菜单按钮和菜单中的“更新”都会显示小红点。点击“更新”会立即检查，也可以在下载过程中取消。
+
+单文件版经确认后会下载新版，校验 SHA-256 和文件版本，保存配置并自动重启。无法在线安装时会打开对应版本的发布页。无法确定最新版本时会打开发布列表。后台检查失败不会打断使用。
+
 ## 发布单文件版本
 
 项目提供 Windows x64 自包含发布配置：
@@ -63,6 +69,8 @@ dotnet publish QuickDesk/QuickDesk.csproj -p:PublishProfile=WinX64SingleFile
 ```
 
 输出位于 `artifacts/QuickDesk-single-win-x64/`。该配置包含运行所需的 .NET 运行时。
+
+为了支持在线更新，发布前请把项目的 `Version` 改为新版本号（如 `1.2.3`），将生成的 `QuickDesk.exe` 作为同版本 GitHub 正式发布的附件上传（标签如 `v1.2.3`），并将该版本设为 Latest。
 
 ## 数据和备份
 
