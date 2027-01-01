@@ -28,32 +28,53 @@ static class Updates
         return new(tag,new Version(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision)),digest);
     }
 
+    // A cached /latest redirect can keep pointing to an older tag after a new release.
+    static HttpRequestMessage LatestRequest(string url)=>new(HttpMethod.Get,$"{url}?check={Guid.NewGuid():N}")
+    {
+        Headers={CacheControl=new(){NoCache=true,NoStore=true}}
+    };
+
     public static async Task<Release> Latest(CancellationToken stop,HttpClient? http=null)
     {
         http??=client;
+        Release? apiRelease=null;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            using var doc=JsonDocument.Parse(await http.GetStringAsync(Api,timeout.Token));
+            using var request=LatestRequest(Api);
+            using var response=await http.SendAsync(request,timeout.Token);
+            response.EnsureSuccessStatusCode();
+            using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
             var root=doc.RootElement;
             string? digest=null;
             foreach(var asset in root.GetProperty("assets").EnumerateArray())
                 if(asset.GetProperty("name").GetString()=="QuickDesk.exe"&&asset.TryGetProperty("digest",out var hash))
                     digest=hash.GetString();
-            return Parse(root.GetProperty("tag_name").GetString()??"",digest);
+            apiRelease=Parse(root.GetProperty("tag_name").GetString()??"",digest);
+            if(apiRelease.Version>Product.Version)return apiRelease;
         }
         catch(Exception e) when(!stop.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException)
         {
-            // GitHub's unauthenticated API quota is shared by all users behind the same IP.
+            Debug.WriteLine(e.Message);
+        }
+        // Check the public redirect on API rate limits and before reporting no update.
+        try
+        {
             using var fallback=CancellationTokenSource.CreateLinkedTokenSource(stop);
             fallback.CancelAfter(TimeSpan.FromSeconds(10));
-            using var response=await http.GetAsync(Releases+"/latest",HttpCompletionOption.ResponseHeadersRead,fallback.Token);
+            using var request=LatestRequest(Releases+"/latest");
+            using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,fallback.Token);
             response.EnsureSuccessStatusCode();
-            var url=response.RequestMessage!.RequestUri!.AbsoluteUri;
+            var url=response.RequestMessage!.RequestUri!.GetLeftPart(UriPartial.Path);
             const string prefix=Releases+"/tag/";
             if(!url.StartsWith(prefix,StringComparison.Ordinal))throw new InvalidDataException();
-            return Parse(url[prefix.Length..]);
+            var redirected=Parse(url[prefix.Length..]);
+            return apiRelease!=null&&apiRelease.Version>=redirected.Version?apiRelease:redirected;
+        }
+        catch(Exception e) when(apiRelease!=null&&!stop.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or InvalidDataException)
+        {
+            return apiRelease;
         }
     }
 

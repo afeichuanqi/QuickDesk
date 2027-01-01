@@ -28,7 +28,7 @@ partial class Program
             $$"""{"tag_name":"v2.1.0","assets":[{"name":"other.exe","digest":"wrong"},{"name":"QuickDesk.exe","digest":"sha256:{{hash}}"}]}""")}));
         var release=await Updates.Latest(token,api);
         Check(release.Digest=="sha256:"+hash&&release.Page==Updates.Releases+"/tag/v2.1.0","select QuickDesk.exe and matching release page");
-        using var web=new HttpClient(new Feed(req=>req.RequestUri!.AbsoluteUri switch{
+        using var web=new HttpClient(new Feed(req=>req.RequestUri!.GetLeftPart(UriPartial.Path) switch{
             "https://api.github.com/repos/afeichuanqi/QuickDesk/releases/latest"=>new(HttpStatusCode.Forbidden),
             Updates.Releases+"/latest"=>new(){RequestMessage=new(HttpMethod.Get,release.Page)},
             Updates.Releases+"/expanded_assets/v2.1.0"=>new(){Content=new StringContent(
@@ -47,6 +47,27 @@ partial class Program
         catch(InvalidDataException){rejected=true;}
         finally{File.Delete(file);}
         Check(rejected,"digest mismatch blocks installation");
+
+        var checks=new System.Collections.Generic.HashSet<string>();
+        bool limited=true;
+        using var cached=new HttpClient(new Feed(req=>{
+            var url=req.RequestUri!;
+            bool fresh=req.Headers.CacheControl is {NoCache:true,NoStore:true}&&
+                url.Query.StartsWith("?check=")&&checks.Add(url.AbsoluteUri);
+            if(url.Host=="api.github.com")
+                return limited?new(HttpStatusCode.Forbidden):new(){Content=new StringContent("""{"tag_name":"v1.0.1","assets":[]}""")};
+            var tag=fresh?"v1.0.2":"v1.0.1";
+            return new(){RequestMessage=new(HttpMethod.Get,Updates.Releases+"/tag/"+tag+url.Query)};
+        }));
+        var first=await Updates.Latest(token,cached);
+        var second=await Updates.Latest(token,cached);
+        Check(first.Version>Updates.Parse("v1.0.1").Version&&first.Tag=="v1.0.2"&&second==first&&checks.Count==4,
+            "rate limited checks bypass cached v1.0.1 redirects on every request");
+        limited=false;
+        Check((await Updates.Latest(token,cached)).Tag=="v1.0.2","fresh release page corrects a stale successful API response");
+        using var offline=new HttpClient(new Feed(req=>req.RequestUri!.Host=="api.github.com"?
+            new(){Content=new StringContent("""{"tag_name":"v1.0.2","assets":[]}""")}:new(HttpStatusCode.BadGateway)));
+        Check((await Updates.Latest(token,offline)).Tag=="v1.0.2","retain valid API result when public page is unavailable");
     }
 
     // Explicit opt-in only. Never execute the downloaded asset.

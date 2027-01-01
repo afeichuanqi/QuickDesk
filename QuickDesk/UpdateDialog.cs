@@ -42,6 +42,7 @@ partial class Shell
     {
         if(updating||quitting)return;
         updating=true;
+        string? message=null;
         var status=Label("正在检查新版本…");
         var bar=new ProgressBar{Height=6,Margin=new(0,12,0,14),IsIndeterminate=true};
         var window=new Window{
@@ -64,7 +65,9 @@ partial class Shell
                 release=await CheckRelease().WaitAsync(stop.Token);
                 if(release.Version<=Product.Version)
                 {
-                    Notice($"当前已是最新版本（v{Product.Version.ToString(3)}）。");
+                    message=release.Version==Product.Version
+                        ?$"当前已是最新版本（{release.Tag}）。"
+                        :$"当前版本 v{Product.Version.ToString(3)}，高于 GitHub 返回的版本 {release.Tag}。";
                     return;
                 }
                 if(!Updates.CanInstall){OpenPage(release.Page);return;}
@@ -98,7 +101,11 @@ partial class Shell
                 if(window.IsVisible)window.Close();
             }
         };
-        try{if(Dialog(window.ShowDialog)==true)Shutdown();}
+        try
+        {
+            if(Dialog(window.ShowDialog)==true)Shutdown();
+            else if(message!=null&&!quitting)Notice(message);
+        }
         finally{updating=false;}
     }
 }
